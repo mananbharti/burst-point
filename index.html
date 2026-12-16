@@ -1437,7 +1437,7 @@ function tick(now) {
     coreMat.opacity = 1;
   }
 
-  if (!S.scrubbing && S.phase !== 'idle') {
+  if (!S.scrubbing && !S.freeze && S.phase !== 'idle') {
     const postBurst = Math.max(0, P.t - P.tBurst);
     const ramp = (S.phase === 'burst' || S.phase === 'settled')
       ? 1 + Math.min(1, postBurst / 0.006) * 44 : 1;
@@ -1447,11 +1447,17 @@ function tick(now) {
 
   // camera
   if (S.cam === 'chase') {
-    const target = S.phase === 'idle' ? new THREE.Vector3(START_X, 0.03, 0) : projectile.position;
-    const dir = new THREE.Vector3(-1.15, 0.34, 0.72);
+    const bx = balloonGroup.position.x;
+    const cx = THREE.MathUtils.clamp(projectile.position.x, bx - 3.4, bx + 1.0);
+    const target = S.phase === 'idle'
+      ? new THREE.Vector3(START_X, 0.03, 0)
+      : new THREE.Vector3(cx, THREE.MathUtils.clamp(projectile.position.y, -0.4, 0.9) + 0.10, projectile.position.z);
+    const dir = new THREE.Vector3(-1.05, 0.30, 0.62);
     const want = target.clone().add(dir);
     camera.position.lerp(want, 0.16);
-    const look = S.phase === 'idle' ? new THREE.Vector3(0, 0.02, 0) : projectile.position.clone().add(new THREE.Vector3(0.42, 0.02, 0));
+    const look = S.phase === 'idle'
+      ? new THREE.Vector3(0, 0.02, 0)
+      : balloonGroup.position.clone().lerp(projectile.position, 0.5);
     camera.lookAt(look);
     controls.target.copy(look);
   } else if (camTween) {
