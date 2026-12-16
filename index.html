@@ -1,0 +1,1519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Burst Point — Ultra Slow-Motion Ballistics Lab</title>
+<style>
+  :root{
+    --bg:#07080b;
+    --panel:rgba(14,16,21,.82);
+    --panel-solid:#0e1015;
+    --line:rgba(255,255,255,.10);
+    --line-strong:rgba(255,255,255,.22);
+    --ink:#f2f5f8;
+    --ink-dim:#8b94a3;
+    --ink-faint:#5c6572;
+    --accent:#4de2c0;
+    --accent-2:#ff6b4a;
+    --accent-3:#7aa2ff;
+    --mono:'SF Mono',ui-monospace,'JetBrains Mono',Menlo,Consolas,monospace;
+    --sans:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);overflow:hidden}
+  canvas{display:block}
+  #stage{position:fixed;inset:0;z-index:0}
+  #vignette{position:fixed;inset:0;z-index:1;pointer-events:none;
+    background:radial-gradient(120% 90% at 50% 45%,rgba(0,0,0,0) 35%,rgba(0,0,0,.55) 100%)}
+  #grain{position:fixed;inset:0;z-index:2;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/></filter><rect width='120' height='120' filter='url(%23n)'/></svg>")}
+
+  /* ---------- top bar ---------- */
+  #topbar{position:fixed;z-index:6;top:0;left:0;right:0;display:flex;align-items:center;gap:18px;
+    padding:16px 22px;pointer-events:none}
+  .brand{display:flex;align-items:baseline;gap:10px;pointer-events:auto}
+  .brand .mark{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent);align-self:center}
+  .brand h1{margin:0;font-size:15px;letter-spacing:.28em;font-weight:600;text-transform:uppercase}
+  .brand .sub{font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:var(--ink-faint);text-transform:uppercase}
+  #statusline{margin-left:auto;display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:10.5px;
+    letter-spacing:.14em;color:var(--ink-dim);text-transform:uppercase;pointer-events:auto}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint);transition:background .2s}
+  .dot.live{background:var(--accent);box-shadow:0 0 10px var(--accent);animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  /* ---------- telemetry ---------- */
+  #telemetry{position:fixed;z-index:6;top:64px;right:18px;width:268px;background:var(--panel);
+    border:1px solid var(--line);border-radius:14px;backdrop-filter:blur(18px) saturate(140%);
+    -webkit-backdrop-filter:blur(18px);padding:14px 14px 10px;font-family:var(--mono)}
+  #telemetry h2{margin:0 0 10px;font-family:var(--sans);font-size:9.5px;letter-spacing:.24em;color:var(--ink-faint);
+    text-transform:uppercase;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+  #telemetry h2 span.tick{color:var(--accent);letter-spacing:.1em;font-size:9px}
+  .stat{display:flex;justify-content:space-between;align-items:baseline;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+  .stat:last-child{border-bottom:0}
+  .stat .k{font-size:9.5px;letter-spacing:.1em;color:var(--ink-dim);text-transform:uppercase}
+  .stat .v{font-size:13px;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:.01em}
+  .stat .v u{text-decoration:none;font-size:9px;color:var(--ink-faint);margin-left:3px;letter-spacing:.06em}
+  .stat.hot .v{color:var(--accent-2)}
+  .stat.cool .v{color:var(--accent)}
+  #velbar{height:3px;border-radius:2px;background:rgba(255,255,255,.08);margin:8px 0 12px;overflow:hidden}
+  #velbar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--accent-3),var(--accent),var(--accent-2));
+    transform-origin:left;transition:transform .12s linear}
+  .phase{margin-top:10px;padding:7px 9px;border-radius:8px;background:rgba(77,226,192,.07);border:1px solid rgba(77,226,192,.18);
+    font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);display:flex;justify-content:space-between}
+  .phase b{font-weight:500;color:var(--ink)}
+
+  /* ---------- controls ---------- */
+  #controls{position:fixed;z-index:7;left:18px;bottom:18px;width:326px;max-height:calc(100vh - 120px);
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;backdrop-filter:blur(18px) saturate(140%);
+    -webkit-backdrop-filter:blur(18px);display:flex;flex-direction:column;overflow:hidden}
+  #tabs{display:flex;gap:2px;padding:8px;border-bottom:1px solid var(--line);flex:0 0 auto}
+  .tab{flex:1;padding:8px 4px;border:0;background:transparent;color:var(--ink-faint);font-family:var(--sans);
+    font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;font-weight:600;border-radius:8px;cursor:pointer;
+    transition:.16s;white-space:nowrap}
+  .tab:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+  .tab.active{color:#06120f;background:var(--accent)}
+  #panels{overflow-y:auto;overscroll-behavior:contain;padding:4px 14px 14px;flex:1 1 auto}
+  #panels::-webkit-scrollbar{width:6px}
+  #panels::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:3px}
+  .panel{display:none;padding-top:10px}
+  .panel.active{display:block}
+  .row{margin:0 0 13px}
+  .row .label{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+  .row .label span{font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim);font-weight:500}
+  .row .label b{font-family:var(--mono);font-size:11px;color:var(--accent);font-weight:500;font-variant-numeric:tabular-nums}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;background:transparent;cursor:pointer;display:block}
+  input[type=range]::-webkit-slider-runnable-track{height:2px;background:rgba(255,255,255,.16);border-radius:2px}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;
+    background:var(--ink);margin-top:-5px;border:2px solid var(--bg);box-shadow:0 0 0 1px rgba(255,255,255,.35),0 0 10px rgba(77,226,192,.55)}
+  input[type=range]::-moz-range-track{height:2px;background:rgba(255,255,255,.16)}
+  input[type=range]::-moz-range-thumb{width:10px;height:10px;border:2px solid var(--bg);border-radius:50%;background:var(--ink)}
+  .seg{display:flex;gap:4px;flex-wrap:wrap}
+  .seg button{flex:1 1 auto;min-width:52px;padding:7px 6px;border-radius:8px;border:1px solid var(--line);
+    background:rgba(255,255,255,.03);color:var(--ink-dim);font-family:var(--sans);font-size:10px;letter-spacing:.06em;
+    cursor:pointer;transition:.14s;white-space:nowrap}
+  .seg button:hover{border-color:var(--line-strong);color:var(--ink)}
+  .seg button.active{background:rgba(77,226,192,.14);border-color:rgba(77,226,192,.55);color:var(--accent)}
+  .swatches{display:flex;gap:7px}
+  .swatch{flex:1;aspect-ratio:1;border-radius:50%;border:1px solid rgba(255,255,255,.25);cursor:pointer;position:relative;transition:.15s}
+  .swatch:hover{transform:scale(1.08)}
+  .swatch.active{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--accent)}
+  .note{font-size:10px;color:var(--ink-faint);line-height:1.5;margin:2px 0 12px;font-family:var(--mono)}
+
+  /* ---------- action bar ---------- */
+  #actionbar{position:fixed;z-index:8;bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:8px;
+    align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px;
+    backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+  #actionbar button{border:0;border-radius:999px;padding:10px 18px;font-family:var(--sans);font-size:11px;
+    letter-spacing:.14em;text-transform:uppercase;font-weight:600;cursor:pointer;transition:.16s;white-space:nowrap}
+  #fire{background:var(--accent-2);color:#1a0703;box-shadow:0 4px 22px rgba(255,107,74,.35)}
+  #fire:hover{transform:translateY(-1px);box-shadow:0 6px 26px rgba(255,107,74,.5)}
+  #fire:disabled{opacity:.45;cursor:default;transform:none;box-shadow:none}
+  #replay{background:rgba(255,255,255,.07);color:var(--ink)}
+  #replay:hover{background:rgba(255,255,255,.14)}
+  .iconbtn{background:rgba(255,255,255,.07);color:var(--ink);width:38px;height:38px;padding:0!important;display:grid;place-items:center;font-size:14px}
+  .iconbtn:hover{background:rgba(255,255,255,.16)}
+
+  #scrubwrap{position:fixed;z-index:6;left:50%;transform:translateX(-50%);bottom:78px;width:min(620px,calc(100vw - 60px));
+    display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:10px;color:var(--ink-dim);letter-spacing:.1em}
+  #scrub{flex:1}
+  #toast{position:fixed;z-index:9;left:50%;top:78px;transform:translate(-50%,-8px);background:rgba(10,12,16,.9);
+    border:1px solid var(--line);border-radius:10px;padding:9px 16px;font-family:var(--mono);font-size:10.5px;
+    letter-spacing:.1em;color:var(--ink);opacity:0;transition:.3s;pointer-events:none;text-transform:uppercase}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  #loading{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;transition:opacity .6s}
+  #loading .l{font-family:var(--mono);font-size:11px;letter-spacing:.3em;color:var(--ink-dim);text-transform:uppercase}
+  #loading.hide{opacity:0;pointer-events:none}
+  #panelToggle{display:none}
+
+  @media (max-width:900px){
+    #telemetry{top:auto;bottom:auto;right:10px;top:58px;width:186px;padding:10px 10px 6px;border-radius:11px}
+    #telemetry h2{font-size:8px;margin-bottom:6px}
+    .stat{padding:3.5px 0}
+    .stat .k{font-size:8px;letter-spacing:.06em}
+    .stat .v{font-size:11px}
+    .phase{font-size:8px;padding:5px 7px;margin-top:7px}
+    #velbar{margin:6px 0 8px}
+    #controls{left:10px;right:10px;bottom:66px;width:auto;max-height:44vh;border-radius:12px}
+    #controls.collapsed{max-height:46px}
+    #controls.collapsed #panels{display:none}
+    #panelToggle{display:grid}
+    #actionbar{bottom:10px;left:10px;right:10px;transform:none;justify-content:center;padding:6px}
+    #scrubwrap{bottom:60px;width:calc(100vw - 32px);font-size:9px}
+    .brand .sub{display:none}
+    #topbar{padding:12px 14px}
+    #statusline{font-size:9px;gap:7px}
+    #statusline .hide-sm{display:none}
+  }
+  @media (max-width:420px){
+    #telemetry{width:158px}
+    .stat .k{font-size:7.4px}
+    .stat .v{font-size:10px}
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="vignette"></div>
+<div id="grain"></div>
+
+<header id="topbar">
+  <div class="brand">
+    <span class="mark"></span>
+    <h1>Burst Point</h1>
+    <span class="sub">Ballistics / Fluid Lab · v1.0</span>
+  </div>
+  <div id="statusline">
+    <span class="dot" id="livedot"></span>
+    <span id="statusText">Standby</span>
+    <span class="hide-sm" id="fpsText">— fps</span>
+  </div>
+</header>
+
+<aside id="telemetry">
+  <h2>Live Telemetry <span class="tick" id="timeScaleTag">1×</span></h2>
+  <div id="velbar"><i id="velfill"></i></div>
+  <div class="stat"><span class="k">Projectile velocity</span><span class="v"><span id="tVel">150.0</span><u>m/s</u></span></div>
+  <div class="stat"><span class="k">Velocity drop</span><span class="v"><span id="tDrop">0.0</span><u>%</u></span></div>
+  <div class="stat"><span class="k">Kinetic energy</span><span class="v"><span id="tKE">0</span><u>J</u></span></div>
+  <div class="stat cool"><span class="k">Energy transferred</span><span class="v"><span id="tTransfer">0</span><u>J</u></span></div>
+  <div class="stat hot"><span class="k">Impact force</span><span class="v"><span id="tForce">0</span><u>N</u></span></div>
+  <div class="stat"><span class="k">Peak pressure</span><span class="v"><span id="tPress">0</span><u>MPa</u></span></div>
+  <div class="stat"><span class="k">Water released</span><span class="v"><span id="tWater">0</span><u>g</u></span></div>
+  <div class="stat"><span class="k">Droplets</span><span class="v"><span id="tDrops">0</span></span></div>
+  <div class="stat"><span class="k">Sim clock</span><span class="v"><span id="tClock">0.000</span><u>ms</u></span></div>
+  <div class="phase"><span id="phaseName">Awaiting impact</span><b id="phaseG">9.81 g</b></div>
+</aside>
+
+<section id="controls">
+  <div id="tabs">
+    <button class="tab active" data-panel="camera">Camera</button>
+    <button class="tab" data-panel="ballistics">Ballistics</button>
+    <button class="tab" data-panel="balloon">Balloon</button>
+    <button class="tab" data-panel="fluid">Environment</button>
+  </div>
+  <div id="panels">
+    <div class="panel active" data-panel="camera">
+      <div class="row">
+        <div class="label"><span>Angle</span><b id="camName">Hero</b></div>
+        <div class="seg" id="camSeg">
+          <button data-cam="hero" class="active">Hero</button>
+          <button data-cam="chase">Chase</button>
+          <button data-cam="floor">Floor</button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="label"><span>Focal length</span><b id="vFocal">50 mm</b></div>
+        <input type="range" id="sFocal" min="14" max="200" step="1" value="50" />
+      </div>
+      <div class="row">
+        <div class="label"><span>Aperture</span><b id="vAperture">f/2.8</b></div>
+        <input type="range" id="sAperture" min="1" max="9" step="1" value="3" />
+      </div>
+      <div class="row">
+        <div class="label"><span>Shutter speed</span><b id="vShutter">1/1000 s</b></div>
+        <input type="range" id="sShutter" min="0" max="8" step="1" value="4" />
+      </div>
+      <p class="note" id="opticsNote">Depth of field and exposure respond live. Drag the scene to orbit.</p>
+    </div>
+    <div class="panel" data-panel="ballistics">
+      <div class="row">
+        <div class="label"><span>Ammunition</span><b id="vAmmo">9mm · 8.0 g</b></div>
+        <div class="seg" id="ammoSeg">
+          <button data-ammo="pellet" class="active">Air pellet</button>
+          <button data-ammo="lr22">.22 LR</button>
+          <button data-ammo="p9mm">9mm</button>
+          <button data-ammo="p45">.45 ACP</button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="label"><span>Time dilation</span><b id="vTime">250×</b></div>
+        <div class="seg" id="timeSeg">
+          <button data-time="1">1×</button>
+          <button data-time="0.25">4×</button>
+          <button data-time="0.02">50×</button>
+          <button data-time="0.004" class="active">250×</button>
+          <button data-time="0.001">1000×</button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="label"><span>Muzzle velocity</span><b id="vMuzzle">150 m/s</b></div>
+        <input type="range" id="sMuzzle" min="80" max="420" step="5" value="150" />
+      </div>
+      <p class="note">Air pellet keeps the reference 150 → 105 m/s drop through the balloon. Heavier rounds carry more energy and punch through further.</p>
+    </div>
+    <div class="panel" data-panel="balloon">
+      <div class="row">
+        <div class="label"><span>Latex colour</span><b id="vColor">Aqua</b></div>
+        <div class="swatches" id="swatches"></div>
+      </div>
+      <div class="row">
+        <div class="label"><span>Diameter</span><b id="vSize">22 cm</b></div>
+        <input type="range" id="sSize" min="10" max="30" step="1" value="22" />
+      </div>
+      <div class="row">
+        <div class="label"><span>Latex thickness</span><b id="vThick">0.42 mm</b></div>
+        <input type="range" id="sThick" min="15" max="90" step="1" value="42" />
+      </div>
+      <div class="row">
+        <div class="label"><span>Stretch tension</span><b id="vTension">0.62</b></div>
+        <input type="range" id="sTension" min="10" max="100" step="1" value="62" />
+      </div>
+      <p class="note">Tension drives the pre-burst wobble and how violently the skin peels back.</p>
+    </div>
+    <div class="panel" data-panel="fluid">
+      <div class="row">
+        <div class="label"><span>Gravity</span><b id="vGravity">Earth · 9.81</b></div>
+        <div class="seg" id="gravSeg">
+          <button data-g="9.81" class="active">Earth</button>
+          <button data-g="1.62">Moon</button>
+          <button data-g="3.72">Mars</button>
+          <button data-g="24.79">Jupiter</button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="label"><span>Surface tension</span><b id="vSurface">0.72 N/m</b></div>
+        <input type="range" id="sSurface" min="10" max="100" step="1" value="72" />
+      </div>
+      <div class="row">
+        <div class="label"><span>Viscosity</span><b id="vVisc">1.00 mPa·s</b></div>
+        <input type="range" id="sVisc" min="8" max="100" step="1" value="10" />
+      </div>
+      <div class="row">
+        <div class="label"><span>Key light</span><b id="vKey">1.00</b></div>
+        <input type="range" id="sKey" min="0" max="200" step="1" value="100" />
+      </div>
+      <div class="row">
+        <div class="label"><span>Fill / rim</span><b id="vFill">1.00</b></div>
+        <input type="range" id="sFill" min="0" max="200" step="1" value="100" />
+      </div>
+      <p class="note">Studio lighting is a three-point rig; both sliders scale it live.</p>
+    </div>
+  </div>
+</section>
+
+<div id="scrubwrap">
+  <span id="scrubLabel">0.000 ms</span>
+  <input type="range" id="scrub" min="0" max="1000" step="1" value="0" />
+  <span id="scrubEnd">burst window</span>
+</div>
+
+<div id="actionbar">
+  <button id="fire">Fire</button>
+  <button id="replay">Replay</button>
+  <button class="iconbtn" id="panelToggle" title="Toggle controls">≡</button>
+</div>
+<div id="toast"></div>
+<div id="loading"><div class="l">Calibrating optics…</div></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/* ============================================================
+   STATE
+   ============================================================ */
+const S = {
+  // ballistics
+  ammo: 'pellet',
+  muzzle: 150,
+  timeScale: 0.0004,
+  // balloon
+  color: 0x0f9e88,
+  colorName: 'Aqua',
+  size: 22,          // cm diameter
+  thickness: 42,     // 0.42 mm
+  tension: 62,       // 0..100
+  // fluid + env
+  gravity: 9.81,
+  gravityName: 'Earth',
+  surface: 72,
+  viscosity: 10,
+  key: 1.0,
+  fill: 1.0,
+  // camera / optics
+  cam: 'hero',
+  focal: 50,
+  aperture: 3,
+  shutterIdx: 4,
+  // runtime
+  phase: 'idle',
+  simTime: 0,
+  firing: false,
+  scrubbing: false,
+};
+
+const AMMO = {
+  pellet: { label: 'Air pellet', mass: 0.0005, v0: 150, drag: 0.004, name: 'Pellet 4.5mm' },
+  lr22:   { label: '.22 LR',     mass: 0.0026, v0: 330, drag: 0.0022, name: '.22 LR 40gr' },
+  p9mm:   { label: '9mm',        mass: 0.0080, v0: 380, drag: 0.0018, name: '9mm FMJ 124gr' },
+  p45:    { label: '.45 ACP',    mass: 0.0149, v0: 260, drag: 0.0015, name: '.45 ACP FMJ 230gr' },
+};
+const COLORS = [
+  { name: 'Aqua',    hex: 0x0f9e88 },
+  { name: 'Coral',   hex: 0xff6b4a },
+  { name: 'Cobalt',  hex: 0x3d7bff },
+  { name: 'Citrus',  hex: 0xffd23f },
+  { name: 'Magenta', hex: 0xff3d9a },
+  { name: 'Ivory',   hex: 0xf2ece1 },
+];
+const SHUTTERS = [
+  { label: '1/30 s',   t: 1 / 30,     blur: 0.0,  exp: 1.0 },
+  { label: '1/125 s',  t: 1 / 125,    blur: 0.15, exp: 1.0 },
+  { label: '1/500 s',  t: 1 / 500,    blur: 0.35, exp: 1.0 },
+  { label: '1/1000 s', t: 1 / 1000,   blur: 0.5,  exp: 1.0 },
+  { label: '1/2000 s', t: 1 / 2000,   blur: 0.62, exp: 0.98 },
+  { label: '1/4000 s', t: 1 / 4000,   blur: 0.72, exp: 0.94 },
+  { label: '1/8000 s', t: 1 / 8000,   blur: 0.8,  exp: 0.9 },
+  { label: '1/20000 s',t: 1 / 20000,  blur: 0.88, exp: 0.85 },
+  { label: '1/100000 s',t:1 / 100000, blur: 0.95, exp: 0.8 },
+];
+
+/* ============================================================
+   RENDERER / SCENE
+   ============================================================ */
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.95;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x07080b);
+scene.fog = new THREE.FogExp2(0x07080b, 0.055);
+
+const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.05, 120);
+camera.position.set(0.35, 0.42, 3.35);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+scene.environment = envRT.texture;
+scene.environmentIntensity = 0.1;
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.enablePan = false;
+controls.minDistance = 1.1;
+controls.maxDistance = 6.5;
+controls.target.set(0, 0.02, 0);
+controls.rotateSpeed = 0.55;
+
+/* ============================================================
+   LIGHTS — three point studio rig
+   ============================================================ */
+const keyLight = new THREE.DirectionalLight(0xfff2e2, 2.3);
+keyLight.position.set(-2.4, 3.1, 2.6);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(1024, 1024);
+keyLight.shadow.camera.near = 0.5;
+keyLight.shadow.camera.far = 12;
+keyLight.shadow.camera.left = -2.4;
+keyLight.shadow.camera.right = 2.4;
+keyLight.shadow.camera.top = 2.4;
+keyLight.shadow.camera.bottom = -2.4;
+keyLight.shadow.bias = -0.0012;
+keyLight.shadow.radius = 3;
+scene.add(keyLight);
+
+const rimLight = new THREE.DirectionalLight(0x8fb6ff, 2.0);
+rimLight.position.set(2.9, 1.4, -2.2);
+scene.add(rimLight);
+
+const fillLight = new THREE.DirectionalLight(0xffd9c4, 0.85);
+fillLight.position.set(0.4, -1.6, 2.4);
+scene.add(fillLight);
+
+const specLight = new THREE.SpotLight(0xffffff, 9, 9, 0.5, 0.6, 1.6);
+specLight.position.set(-1.5, 2.4, 2.6);
+scene.add(specLight);
+specLight.target.position.set(0, 0.03, 0);
+scene.add(specLight.target);
+
+const bounce = new THREE.PointLight(0x4de2c0, 0.9, 6, 2);
+bounce.position.set(0, -0.55, 0.9);
+scene.add(bounce);
+
+const ambient = new THREE.AmbientLight(0x1b2536, 0.16);
+scene.add(ambient);
+
+/* ============================================================
+   FLOOR — studio sweep
+   ============================================================ */
+const floorGeo = new THREE.CircleGeometry(16, 96);
+const floorMat = new THREE.MeshStandardMaterial({
+  color: 0x0d1117, roughness: 0.3, metalness: 0.4, envMapIntensity: 0.95,
+});
+const floor = new THREE.Mesh(floorGeo, floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -1.05;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// soft pool of light on the floor
+const poolTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(128, 128, 10, 128, 128, 128);
+  grad.addColorStop(0, 'rgba(120,150,190,0.55)');
+  grad.addColorStop(0.45, 'rgba(80,105,140,0.18)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+const pool = new THREE.Mesh(
+  new THREE.PlaneGeometry(9, 9),
+  new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.42 })
+);
+pool.rotation.x = -Math.PI / 2;
+pool.position.y = -1.045;
+scene.add(pool);
+
+// backdrop: vertical studio sweep + soft glow behind the subject
+const backdrop = new THREE.Mesh(
+  new THREE.PlaneGeometry(60, 34),
+  new THREE.ShaderMaterial({
+    depthWrite: false,
+    uniforms: { uTop: { value: new THREE.Color(0x04050a) }, uMid: { value: new THREE.Color(0x0a1119) }, uGlow: { value: new THREE.Color(0x123243) } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+    fragmentShader: `varying vec2 vUv; uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uGlow;
+      void main(){
+        vec3 c = mix(uMid, uTop, smoothstep(0.42, 1.0, vUv.y));
+        float glow = smoothstep(0.62, 0.0, distance(vUv, vec2(0.5, 0.52)));
+        c += uGlow * glow * 0.55;
+        float floorFade = smoothstep(0.12, 0.42, vUv.y);
+        c = mix(vec3(0.015,0.018,0.024), c, floorFade);
+        gl_FragColor = vec4(c, 1.0);
+      }`
+  })
+);
+backdrop.position.set(0, 1.2, -9.5);
+scene.add(backdrop);
+
+// fake contact shadow under the floating balloon
+const shadowTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(128, 128, 4, 128, 128, 128);
+  gr.addColorStop(0, 'rgba(0,0,0,0.85)');
+  gr.addColorStop(0.35, 'rgba(0,0,0,0.42)');
+  gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c); return t;
+})();
+const contact = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95),
+  new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.32 }));
+contact.rotation.x = -Math.PI / 2;
+contact.position.set(-0.12, -1.043, 0);
+scene.add(contact);
+
+/* ============================================================
+   BALLOON
+   ============================================================ */
+const balloonGroup = new THREE.Group();
+balloonGroup.position.set(0, 0.03, 0);
+scene.add(balloonGroup);
+
+const R_BASE = 1.8; // world radius per metre of diameter scale
+const balloonRadius = () => (S.size / 100) * R_BASE;
+
+const skinUniforms = {
+  uTime: { value: 0 },
+  uWobble: { value: 0.02 },
+  uTear: { value: 0.0 },       // 0..1 how far the hole has opened
+  uPeel: { value: 0.0 },       // how far the skin is pushed back
+  uHitDir: { value: new THREE.Vector3(-1, 0, 0) },
+  uColor: { value: new THREE.Color(S.color) },
+  uRim: { value: new THREE.Color(0xffffff) },
+  uThickness: { value: 0.42 },
+};
+
+const skinMat = new THREE.MeshPhysicalMaterial({
+  color: S.color,
+  roughness: 0.19,
+  metalness: 0.0,
+  transmission: 0.06,
+  thickness: 0.4,
+  ior: 1.5,
+  clearcoat: 0.55,
+  clearcoatRoughness: 0.08,
+  envMapIntensity: 0.8,
+  sheen: 0.12,
+  sheenColor: new THREE.Color(0xffffff),
+  sheenRoughness: 0.4,
+  side: THREE.DoubleSide,
+  transparent: true,
+  opacity: 0.98,
+  attenuationColor: new THREE.Color(S.color),
+  attenuationDistance: 0.55,
+});
+skinMat.onBeforeCompile = (shader) => {
+  Object.assign(shader.uniforms, skinUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `
+      #include <common>
+      uniform float uTime; uniform float uWobble; uniform float uTear; uniform float uPeel;
+      uniform vec3 uHitDir;
+      varying vec3 vObj;
+      varying float vPeelMask;
+      float wave(vec3 p, float t){
+        return sin(p.y*7.0 + t*3.1)*0.35 + sin(p.x*9.0 - t*2.3)*0.25 + sin(p.z*11.0 + t*4.1)*0.2;
+      }
+    `)
+    .replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vObj = normalize(position);
+      float d = dot(vObj, normalize(uHitDir));
+      float ang = mix(-1.0, 1.0, uTear);
+      float peelMask = smoothstep(ang - 0.12, ang + 0.30, d);
+      vPeelMask = peelMask;
+      float wob = wave(position, uTime) * uWobble;
+      float up = clamp(position.y, 0.0, 1.0);
+      transformed.xz *= 1.0 - 0.22 * pow(up, 1.6);
+      transformed.y *= 1.06;
+      transformed += normal * wob;
+      transformed += normal * peelMask * uPeel * 1.15;
+      transformed += vec3(0.0, -1.0, 0.0) * peelMask * uPeel * 0.28;
+    `);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `
+      #include <common>
+      uniform float uTear; uniform vec3 uHitDir; uniform vec3 uColor; uniform float uThickness;
+      varying vec3 vObj;
+      varying float vPeelMask;
+    `)
+    .replace('#include <clipping_planes_fragment>', `
+      #include <clipping_planes_fragment>
+      float dd = dot(normalize(vObj), normalize(uHitDir));
+      float holeAng = mix(-1.02, 1.0, pow(uTear, 0.85));
+      if (uTear > 0.001 && dd > holeAng) discard;
+      float edge = smoothstep(holeAng - 0.16, holeAng, dd);
+    `)
+    .replace('#include <dithering_fragment>', `
+      #include <dithering_fragment>
+      float rim = edge * uTear * 1.6;
+      gl_FragColor.rgb += vec3(0.55, 0.95, 0.92) * rim * 0.55;
+      float fres = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.4);
+      gl_FragColor.rgb += uColor * fres * 0.18;
+      // the water inside: denser, cooler, slightly darker below the waterline
+      float wl = smoothstep(0.22, -0.18, vObj.y);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.72, 0.9, 0.96) + uColor * 0.04, wl * 0.62);
+      float line = smoothstep(0.06, 0.0, abs(vObj.y - 0.02)) * 0.06;
+      gl_FragColor.rgb += uColor * line;
+      gl_FragColor.a = mix(gl_FragColor.a, 1.0, vPeelMask * 0.7);
+    `);
+};
+
+const skinGeo = new THREE.SphereGeometry(1, 160, 110);
+const skin = new THREE.Mesh(skinGeo, skinMat);
+skin.castShadow = true;
+skin.receiveShadow = false;
+balloonGroup.add(skin);
+
+// water core — refracting volume inside the latex
+const coreMat = new THREE.MeshStandardMaterial({
+  color: 0xd3f0fb,
+  roughness: 0.07,
+  metalness: 0.0,
+  envMapIntensity: 1.6,
+  transparent: true,
+  opacity: 0.42,
+  depthWrite: false,
+});
+const core = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 44), coreMat);
+core.visible = false;
+balloonGroup.add(core);
+
+// knot + neck at the top, so it reads as a balloon and not a sphere
+const knotMat = new THREE.MeshPhysicalMaterial({ color: S.color, roughness: 0.35, clearcoat: 0.8, transmission: 0.25, thickness: 0.4 });
+const knot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 0.14, 20), knotMat);
+balloonGroup.add(knot);
+const neck = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.024, 10, 24), knotMat);
+balloonGroup.add(neck);
+
+// torn latex shards
+const shards = [];
+for (let i = 0; i < 5; i++) {
+  const phiStart = (i / 5) * Math.PI * 2;
+  const g = new THREE.SphereGeometry(1, 28, 18, phiStart, 0.7 + Math.random() * 0.5, 0.35 + Math.random() * 0.6, 0.55 + Math.random() * 0.5);
+  const m = new THREE.MeshPhysicalMaterial({
+    color: S.color, roughness: 0.3, metalness: 0, transmission: 0.35,
+    thickness: 0.3, ior: 1.42, clearcoat: 1, side: THREE.DoubleSide, transparent: true, opacity: 0.96,
+  });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.visible = false;
+  balloonGroup.add(mesh);
+  shards.push({ mesh, mat: m, vel: new THREE.Vector3(), spin: new THREE.Vector3(), delay: 0 });
+}
+
+function applyBalloonLook() {
+  const r = balloonRadius();
+  skin.scale.setScalar(r);
+  skin.scale.y = r * 1.045;
+  core.scale.setScalar(r * 0.93);
+  core.scale.y = r * 0.97;
+  skinMat.color.setHex(S.color);
+  skinMat.attenuationColor.setHex(S.color);
+  knotMat.color.setHex(S.color);
+  skinUniforms.uColor.value.setHex(S.color);
+  shards.forEach((s) => { s.mat.color.setHex(S.color); s.mat.attenuationColor?.setHex?.(S.color); });
+  knot.position.set(0, r * 0.965, 0);
+  neck.position.set(0, r * 1.045, 0);
+  const t = S.thickness / 100; // mm -> cm-ish factor
+  skinMat.thickness = 0.18 + t * 1.4;
+  skinMat.transmission = THREE.MathUtils.clamp(0.12 - t * 0.18, 0.03, 0.12);
+  skinMat.roughness = 0.13 + t * 0.35;
+  skinUniforms.uThickness.value = S.thickness;
+}
+
+/* ============================================================
+   PROJECTILE + TRAIL
+   ============================================================ */
+const projectile = new THREE.Mesh(
+  new THREE.CapsuleGeometry(0.014, 0.05, 6, 14),
+  new THREE.MeshStandardMaterial({ color: 0xcfd6e2, roughness: 0.22, metalness: 1.0, envMapIntensity: 1.4 })
+);
+projectile.rotation.z = Math.PI / 2;
+projectile.castShadow = true;
+projectile.visible = false;
+scene.add(projectile);
+
+const TRAIL_N = 26;
+const trailPos = new Float32Array(TRAIL_N * 3);
+const trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
+const trailMat = new THREE.LineBasicMaterial({ color: 0xa9d6ff, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending });
+const trail = new THREE.Line(trailGeo, trailMat);
+trail.frustumCulled = false;
+scene.add(trail);
+
+const START_X = -2.35;
+
+/* ============================================================
+   DROPLETS (instanced)
+   ============================================================ */
+const MAX_DROPS = 2600;
+const dropGeo = new THREE.SphereGeometry(1, 7, 5);
+const dropMat = new THREE.MeshStandardMaterial({
+  color: 0x9fd6e8, roughness: 0.05, metalness: 0.2, envMapIntensity: 1.5,
+  transparent: true, opacity: 0.82,
+});
+const droplets = new THREE.InstancedMesh(dropGeo, dropMat, MAX_DROPS);
+droplets.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+droplets.frustumCulled = false;
+droplets.count = MAX_DROPS;
+scene.add(droplets);
+
+const dropState = [];
+for (let i = 0; i < MAX_DROPS; i++) {
+  dropState.push({ alive: false, p: new THREE.Vector3(), v: new THREE.Vector3(), r: 0.005, spin: 0, life: 0 });
+}
+const dummy = new THREE.Object3D();
+
+/* ============================================================
+   MIST — soft additive spray that gives the water mass
+   ============================================================ */
+const MIST_N = 520;
+const mistGeo = new THREE.BufferGeometry();
+const mistPos = new Float32Array(MIST_N * 3);
+const mistDir = new Float32Array(MIST_N * 3);
+for (let i = 0; i < MIST_N; i++) {
+  const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, sq = Math.sqrt(1 - u * u);
+  const nx = sq * Math.cos(th), ny = u, nz = sq * Math.sin(th);
+  const rr = Math.pow(Math.random(), 0.4) * 0.9;
+  mistDir[i*3] = nx * rr; mistDir[i*3+1] = ny * rr; mistDir[i*3+2] = nz * rr;
+}
+mistGeo.setAttribute('position', new THREE.BufferAttribute(mistPos, 3));
+const mistTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,0.9)');
+  gr.addColorStop(0.4, 'rgba(200,240,255,0.35)');
+  gr.addColorStop(1, 'rgba(160,220,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+})();
+const mistMat = new THREE.PointsMaterial({
+  map: mistTex, size: 0.075, transparent: true, depthWrite: false,
+  blending: THREE.AdditiveBlending, opacity: 0, color: 0xd6f4ff, sizeAttenuation: true,
+});
+const mist = new THREE.Points(mistGeo, mistMat);
+mist.frustumCulled = false;
+scene.add(mist);
+
+/* ============================================================
+   FLOOR SPLASH — ripples + puddle
+   ============================================================ */
+const RIPPLES = 90;
+const rippleGeo = new THREE.RingGeometry(0.62, 1.0, 28);
+rippleGeo.rotateX(-Math.PI / 2);
+const aBirth = new Float32Array(RIPPLES).fill(-99);
+const aScale = new Float32Array(RIPPLES).fill(0.001);
+rippleGeo.setAttribute('aBirth', new THREE.InstancedBufferAttribute(aBirth, 1));
+rippleGeo.setAttribute('aScale', new THREE.InstancedBufferAttribute(aScale, 1));
+
+const rippleMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(0x9fe8ff) } },
+  vertexShader: `
+    attribute float aBirth; attribute float aScale;
+    uniform float uTime; varying float vA; varying vec2 vP;
+    void main(){
+      float age = uTime - aBirth;
+      float k = clamp(age / 1.9, 0.0, 1.0);
+      float r = aScale * (0.06 + k * 0.9);
+      vA = (1.0 - k) * (1.0 - k) * step(0.0, age) * 0.85;
+      vP = position.xz;
+      vec4 wp = instanceMatrix * vec4(position.x * r, 0.0, position.z * r, 1.0);
+      gl_Position = projectionMatrix * modelViewMatrix * wp;
+    }`,
+  fragmentShader: `
+    uniform vec3 uColor; varying float vA; varying vec2 vP;
+    void main(){ if(vA < 0.003) discard; gl_FragColor = vec4(uColor, vA); }`
+});
+const rippleMesh = new THREE.InstancedMesh(rippleGeo, rippleMat, RIPPLES);
+rippleMesh.frustumCulled = false;
+rippleMesh.position.y = -1.042;
+scene.add(rippleMesh);
+let rippleCursor = 0;
+const rippleM = new THREE.Matrix4();
+for (let i = 0; i < RIPPLES; i++) rippleMesh.setMatrixAt(i, rippleM.identity());
+
+const puddleMat = new THREE.MeshPhysicalMaterial({
+  color: 0x9fd8e8, roughness: 0.03, metalness: 0.1, transmission: 0.55,
+  thickness: 0.2, ior: 1.33, transparent: true, opacity: 0.0, envMapIntensity: 1.4,
+});
+const puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 64), puddleMat);
+puddle.rotation.x = -Math.PI / 2;
+puddle.position.set(0.15, -1.041, 0.05);
+puddle.scale.setScalar(0.001);
+scene.add(puddle);
+
+/* ============================================================
+   PHYSICS
+   ============================================================ */
+const SIM_END = 1.15;         // world seconds: burst in ms, then the water falls and splashes
+const T_HIT_BASE = 0.016;
+
+const P = {
+  t: 0,                 // world seconds
+  v0: 150, vExit: 105,  // m/s
+  bulletX: START_X,
+  bulletPos: new THREE.Vector3(),
+  tHit: 0, tBurst: 0,
+  waterGrams: 0,
+  energyJ: 0, transferJ: 0, forceN: 0, pressureMPa: 0,
+  dropCount: 0,
+  hitPoint: new THREE.Vector3(),
+  spawnBudget: 0,
+  waves: 0,
+};
+
+function ammoNow() { return AMMO[S.ammo]; }
+
+function computeNumbers() {
+  const a = ammoNow();
+  const m = a.mass;
+  const r = balloonRadius();
+  const waterKg = (4 / 3) * Math.PI * Math.pow((S.size / 100) / 2, 3) * 1000; // litres -> kg
+  P.v0 = S.muzzle;
+  // velocity loss: light projectiles bleed more, thicker latex and higher tension cost more
+  const thickF = (0.82 + (S.thickness / 100) * 0.9) / 1.198;
+  const tensionF = (0.86 + (S.tension / 100) * 0.38) / 1.096;
+  const massF = Math.pow(0.0005 / m, 0.34);
+  const loss = THREE.MathUtils.clamp(0.30 * massF * thickF * tensionF, 0.04, 0.62);
+  P.vExit = P.v0 * (1 - loss);
+  P.energyJ = 0.5 * m * P.v0 * P.v0;
+  P.transferJ = 0.5 * m * (P.v0 * P.v0 - P.vExit * P.vExit);
+  const tearTime = 0.00022 + (S.thickness / 100) * 0.00042 + (1 - S.tension / 100) * 0.00018;
+  P.forceN = (m * (P.v0 - P.vExit)) / tearTime;
+  const calR = { pellet: 0.00225, lr22: 0.0028, p9mm: 0.0045, p45: 0.0057 }[S.ammo];
+  P.pressureMPa = (P.forceN / (Math.PI * calR * calR)) / 1e6;
+  P.tHit = Math.max(0.002, (r + 0.02) / P.v0 + (0 - START_X - r - 0.02) / P.v0);
+  P.tHit = (0 - START_X - r) / P.v0;
+  P.waterKg = waterKg;
+  return { r, waterKg };
+}
+
+function resetSim() {
+  P.t = 0; P.waves = 0; P.dropCount = 0; P.spawnBudget = 0;
+  S.phase = 'idle'; S.firing = false;
+  const { r } = computeNumbers();
+  P.bulletX = START_X;
+  projectile.visible = false;
+  trailMat.opacity = 0;
+  trailPos.fill(0);
+  trailGeo.attributes.position.needsUpdate = true;
+  skinUniforms.uTear.value = 0;
+  skinUniforms.uPeel.value = 0;
+  skin.visible = true;
+  core.visible = true;
+  coreMat.opacity = 1;
+  core.scale.setScalar(r * 0.93);
+  core.position.set(0, 0, 0);
+  balloonGroup.rotation.set(0, 0, 0);
+  shards.forEach((s) => { s.mesh.visible = false; s.mesh.rotation.set(0, 0, 0); s.mesh.position.set(0, 0, 0); s.mesh.scale.setScalar(r); s.mat.opacity = 0.96; });
+  for (let i = 0; i < MAX_DROPS; i++) {
+    dropState[i].alive = false;
+    dummy.position.set(0, -999, 0); dummy.scale.setScalar(0.0001); dummy.updateMatrix();
+    droplets.setMatrixAt(i, dummy.matrix);
+  }
+  droplets.instanceMatrix.needsUpdate = true;
+  aBirth.fill(-99); aScale.fill(0.001);
+  rippleGeo.attributes.aBirth.needsUpdate = true;
+  rippleGeo.attributes.aScale.needsUpdate = true;
+  rippleCursor = 0;
+  puddleMat.opacity = 0;
+  puddle.scale.setScalar(0.001);
+  mistMat.opacity = 0;
+  mistGeo.attributes.position.array.fill(0);
+  mistGeo.attributes.position.needsUpdate = true;
+  const _m = ammoNow().mass; P.energyJ = 0.5 * _m * P.v0 * P.v0; P.transferJ = 0; P.released = 0;
+  setPhase('idle');
+  updateHUD(true);
+}
+
+function spawnDrop(p, v, radius) {
+  for (let k = 0; k < MAX_DROPS; k++) {
+    const i = (P.spawnCursor = ((P.spawnCursor || 0) + 1) % MAX_DROPS);
+    const d = dropState[i];
+    if (!d.alive) {
+      d.alive = true;
+      d.p.copy(p); d.v.copy(v); d.r = radius; d.life = 0;
+      P.dropCount++;
+      return;
+    }
+  }
+}
+
+function burst() {
+  S.phase = 'burst';
+  P.tBurst = P.t;
+  const r = balloonRadius();
+  const dir = new THREE.Vector3(1, 0, 0);
+  P.hitPoint.set(-r, 0, 0);
+  skinUniforms.uHitDir.value.set(-1, 0.02, 0.06).normalize();
+  coreMat.color.setHex(0xdff4ff);
+
+  // torn latex shards launch
+  shards.forEach((s, i) => {
+    s.mesh.visible = true;
+    const a = (i / shards.length) * Math.PI * 2 + Math.random();
+    s.vel.set(-3.4 - Math.random() * 2.6, (Math.random() - 0.3) * 3.2, (Math.random() - 0.5) * 4.0).multiplyScalar(0.7 + S.tension / 130);
+    s.spin.set((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9);
+    s.delay = i * 0.00006;
+    s.mesh.position.set(Math.cos(a) * r * 0.3, Math.sin(a) * r * 0.3, 0);
+  });
+
+  // water: forward jet + radial shell, scaled by kinetic energy
+  const energyScale = THREE.MathUtils.clamp(P.energyJ / 300, 0.12, 2.4);
+  const jet = Math.min(800, 220 + Math.round(energyScale * 460));
+  const shell = Math.min(MAX_DROPS - jet - 40, 1500 + Math.round(energyScale * 1100));
+  const vOut = 2.4 + energyScale * 4.2;
+  P.released = 0;
+
+  for (let i = 0; i < jet; i++) {
+    const spread = 0.16 + Math.random() * 0.34;
+    const v = new THREE.Vector3(
+      (0.55 + Math.random() * 0.75) * vOut * (0.7 + energyScale * 0.5),
+      (Math.random() - 0.42) * vOut * spread,
+      (Math.random() - 0.5) * vOut * spread
+    );
+    const rad = r * (0.5 + Math.random() * 0.55);
+    const p = new THREE.Vector3(
+      -r * 0.55 + Math.random() * r * 0.4,
+      (Math.random() - 0.5) * rad * 0.7,
+      (Math.random() - 0.5) * rad * 0.7
+    );
+    const rr = 0.0035 + Math.random() * 0.0085; P.released += (4/3)*Math.PI*rr*rr*rr; spawnDrop(p, v, rr);
+  }
+  for (let i = 0; i < shell; i++) {
+    const u = Math.random() * 2 - 1;
+    const th = Math.random() * Math.PI * 2;
+    const sxy = Math.sqrt(1 - u * u);
+    const n = new THREE.Vector3(sxy * Math.cos(th), u, sxy * Math.sin(th));
+    const fill = Math.pow(Math.random(), 0.45);      // volume fill, not a hollow shell
+    const p = n.clone().multiplyScalar(r * fill);
+    const v = n.clone().multiplyScalar(vOut * (0.5 + Math.random() * 0.8));
+    v.x += 0.6 + energyScale * 1.1;
+    const rr2 = 0.0025 + Math.random() * 0.0068; P.released += (4/3)*Math.PI*rr2*rr2*rr2; spawnDrop(p, v, rr2);
+  }
+  P.waves = 1;
+  showToast('Impact · ' + P.v0.toFixed(0) + ' m/s');
+}
+
+function floorSplash(x, z, size) {
+  const i = rippleCursor % RIPPLES;
+  rippleCursor++;
+  rippleGeo.attributes.aBirth.array[i] = S.clock;
+  rippleGeo.attributes.aScale.array[i] = Math.max(0.05, size * 12);
+  rippleGeo.attributes.aBirth.needsUpdate = true;
+  rippleGeo.attributes.aScale.needsUpdate = true;
+  rippleM.makeTranslation(x, 0, z);
+  rippleMesh.setMatrixAt(i, rippleM);
+  rippleMesh.instanceMatrix.needsUpdate = true;
+}
+
+/* ============================================================
+   STEP
+   ============================================================ */
+let fpsSmooth = 60;
+
+function stepSim(dtSim) {
+  if (dtSim <= 0) return;
+  P.t += dtSim;
+  const r = balloonRadius();
+  const a = ammoNow();
+
+  if (S.phase === 'idle') return;
+
+  if (S.phase === 'inbound') {
+    const vNow = P.v0;
+    P.bulletX += vNow * dtSim;
+    if (P.bulletX >= -r) { P.bulletX = -r; burst(); }
+    projectile.position.set(P.bulletX, 0.03, 0);
+    projectile.visible = true;
+    trailMat.opacity = 0.32;
+    for (let i = TRAIL_N - 1; i > 0; i--) {
+      trailPos[i * 3] = trailPos[(i - 1) * 3];
+      trailPos[i * 3 + 1] = trailPos[(i - 1) * 3 + 1];
+      trailPos[i * 3 + 2] = trailPos[(i - 1) * 3 + 2];
+    }
+    trailPos[0] = P.bulletX; trailPos[1] = 0.03; trailPos[2] = 0;
+    trailGeo.attributes.position.needsUpdate = true;
+  }
+
+  if (S.phase === 'burst' || S.phase === 'settled') {
+    const since = P.t - P.tBurst;
+    const tear = THREE.MathUtils.clamp(since / 0.0011, 0, 1);
+    skinUniforms.uTear.value = tear;
+    skinUniforms.uPeel.value = Math.pow(tear, 0.7) * (0.22 + S.tension / 150);
+    skin.scale.multiplyScalar(1 + dtSim * 0.6);
+    if (tear >= 1) { skin.visible = false; knot.visible = false; neck.visible = false; }
+    const holdT = 0.055;
+    const k = THREE.MathUtils.clamp(since / holdT, 0, 1);
+    if (k < 1) {
+      core.visible = true;
+      coreMat.opacity = 0.55 * (1 - k * 0.8);
+      core.position.set(k * 0.05, -k * 0.03, 0);
+      core.scale.set(r * 0.93 * (1 + k * 0.5), r * 0.97 * (1 - k * 0.2), r * 0.97 * (1 - k * 0.12));
+
+    } else if (core.visible) {
+      core.visible = false;
+    }
+    if (S.phase === 'burst' && since > holdT) { S.phase = 'settled'; setPhase('settled'); }
+    // shards
+    shards.forEach((s) => {
+      if (!s.mesh.visible) return;
+      if (since < s.delay) return;
+      s.vel.y -= S.gravity * dtSim * 0.35;
+      s.vel.multiplyScalar(1 - 1.6 * dtSim);
+      s.mesh.position.addScaledVector(s.vel, dtSim * 1.0);
+      s.mesh.rotation.x += s.spin.x * dtSim;
+      s.mesh.rotation.y += s.spin.y * dtSim;
+      s.mesh.rotation.z += s.spin.z * dtSim;
+      s.mat.opacity = Math.max(0, 0.96 - since * 26);
+      if (s.mat.opacity <= 0.01) s.mesh.visible = false;
+    });
+    // projectile carries on, decelerating to vExit then slowly in air
+    if (projectile.visible) {
+      const speed = THREE.MathUtils.lerp(P.v0, P.vExit, Math.min(1, since / 0.0008));
+      P.bulletX += speed * dtSim;
+      projectile.position.set(P.bulletX, 0.03, 0);
+      for (let i = TRAIL_N - 1; i > 0; i--) {
+        trailPos[i * 3] = trailPos[(i - 1) * 3];
+        trailPos[i * 3 + 1] = trailPos[(i - 1) * 3 + 1];
+        trailPos[i * 3 + 2] = trailPos[(i - 1) * 3 + 2];
+      }
+      trailPos[0] = P.bulletX; trailPos[1] = 0.03; trailPos[2] = 0;
+      trailGeo.attributes.position.needsUpdate = true;
+      if (P.bulletX > 4.5) { projectile.visible = false; trailMat.opacity = 0; }
+    }
+  }
+
+  // droplets
+  const g = S.gravity;
+  const dragK = 0.9 + (S.viscosity / 10) * 1.4;
+  const floorY = -1.05;
+  let alive = 0;
+  for (let i = 0; i < MAX_DROPS; i++) {
+    const d = dropState[i];
+    if (!d.alive) continue;
+    d.life += dtSim;
+    d.v.y -= g * dtSim;
+    d.v.multiplyScalar(1 - dragK * dtSim * 0.9);
+    d.p.addScaledVector(d.v, dtSim);
+    const rad = balloonRadius();
+    if (d.p.y <= floorY + d.r * 0.6) {
+      d.alive = false;
+      if (Math.random() < 0.22) floorSplash(d.p.x, d.p.z, d.r);
+      dummy.position.set(0, -999, 0); dummy.scale.setScalar(0.0001); dummy.updateMatrix();
+      droplets.setMatrixAt(i, dummy.matrix);
+      continue;
+    }
+    // stay cohesive with surface tension: pull toward the group centroid a little
+    alive++;
+    dummy.position.copy(d.p);
+    const speed = d.v.length();
+    const streak = 1 + Math.min(2.4, speed * SHUTTERS[S.shutterIdx].t * 700);
+    dummy.scale.set(d.r * streak, d.r, d.r);
+    dummy.rotation.set(0, 0, Math.atan2(d.v.y, d.v.x));
+    dummy.updateMatrix();
+    droplets.setMatrixAt(i, dummy.matrix);
+  }
+  if (S.phase !== 'idle') droplets.instanceMatrix.needsUpdate = true;
+  P.dropCount = alive;
+
+  // mist expands out of the burst point and fades
+  if (S.phase === 'burst' || S.phase === 'settled') {
+    const sinceB = Math.max(0, P.t - P.tBurst);
+    const spread = Math.min(1.6, sinceB * 26);
+    const arr = mistGeo.attributes.position.array;
+    for (let i = 0; i < MIST_N; i++) {
+      arr[i*3]   = mistDir[i*3] * spread * (0.8 + (i % 7) * 0.05);
+      arr[i*3+1] = mistDir[i*3+1] * spread - sinceB * S.gravity * 0.06;
+      arr[i*3+2] = mistDir[i*3+2] * spread;
+    }
+    mistGeo.attributes.position.needsUpdate = true;
+    mistMat.opacity = Math.max(0, Math.min(0.62, 0.95 - sinceB * 8));
+    mistMat.size = 0.055 + Math.min(0.12, sinceB * 1.4);
+  }
+
+  // puddle grows with landed water
+  const landed = 1 - alive / Math.max(1, 900);
+  if (landed > 0.02) {
+    const target = Math.min(1, (P.t - P.tBurst) * 6) * 0.85;
+    puddleMat.opacity = THREE.MathUtils.lerp(puddleMat.opacity, target * 0.55, 0.05);
+    puddle.scale.setScalar(THREE.MathUtils.lerp(puddle.scale.x, 0.55 + target * 0.5, 0.04));
+  }
+}
+
+/* ============================================================
+   CAMERA + OPTICS
+   ============================================================ */
+const CAMS = {
+  hero:  { pos: new THREE.Vector3(0.42, 0.46, 3.15), target: new THREE.Vector3(0.02, 0.02, 0) },
+  floor: { pos: new THREE.Vector3(0.9, -0.86, 2.15), target: new THREE.Vector3(0, -0.12, 0) },
+};
+let camTween = null;
+
+function focalToFov(f) { return THREE.MathUtils.radToDeg(2 * Math.atan(18 / f)); }
+
+function applyOptics() {
+  const fov = focalToFov(S.focal);
+  if (Math.abs(camera.fov - fov) > 0.01) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+  const stop = S.aperture;
+  const blur = 0.00092 * (2.8 / stop);
+  bokeh.uniforms.aperture.value = blur;
+  bokeh.uniforms.maxblur.value = 0.0055 * (2.8 / stop) + 0.001;
+  const sh = SHUTTERS[S.shutterIdx];
+  motionPass.uniforms.uStrength.value = sh.blur * 0.0035;
+  renderer.toneMappingExposure = 0.95 * sh.exp;
+}
+
+function setCam(name) {
+  S.cam = name;
+  document.querySelectorAll('#camSeg button').forEach((b) => b.classList.toggle('active', b.dataset.cam === name));
+  document.getElementById('camName').textContent = name[0].toUpperCase() + name.slice(1);
+  if (name === 'chase') {
+    controls.enabled = false;
+    showToast('Chase cam · tracking projectile');
+  } else {
+    controls.enabled = true;
+    const c = CAMS[name];
+    camTween = { from: camera.position.clone(), to: c.pos.clone(), ft: controls.target.clone(), tt: c.target.clone(), t: 0 };
+    showToast(name === 'hero' ? 'Hero angle' : 'Floor angle · low wide');
+  }
+}
+
+/* ============================================================
+   POST PROCESSING
+   ============================================================ */
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+
+const bokeh = new BokehPass(scene, camera, { focus: 3.1, aperture: 0.0009, maxblur: 0.006 });
+composer.addPass(bokeh);
+
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.06, 0.5, 1.62);
+composer.addPass(bloom);
+
+const MotionBlurShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uStrength: { value: 0.01 },
+    uDir: { value: new THREE.Vector2(1, 0.15) },
+    uActive: { value: 1.0 },
+  },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uStrength; uniform vec2 uDir; uniform float uActive;
+    varying vec2 vUv;
+    void main(){
+      vec3 acc = vec3(0.0); float wsum = 0.0;
+      float s = uStrength * uActive;
+      for(int i = -6; i <= 6; i++){
+        float f = float(i) / 6.0;
+        float w = 1.0 - abs(f) * 0.7;
+        vec2 off = uDir * f * s;
+        acc += texture2D(tDiffuse, vUv + off).rgb * w;
+        wsum += w;
+      }
+      gl_FragColor = vec4(acc / wsum, 1.0);
+    }`,
+};
+const motionPass = new ShaderPass(MotionBlurShader);
+composer.addPass(motionPass);
+composer.addPass(new OutputPass());
+
+/* ============================================================
+   HUD
+   ============================================================ */
+const el = (id) => document.getElementById(id);
+let lastHud = 0;
+
+function setPhase(p) {
+  const map = {
+    idle: ['Awaiting impact', 'Standby'],
+    inbound: ['Inbound · projectile', 'Tracking'],
+    burst: ['Burst · water release', 'Live'],
+    settled: ['Settling · floor splash', 'Live'],
+  };
+  const m = map[p] || map.idle;
+  el('phaseName').textContent = m[0];
+  el('statusText').textContent = m[1];
+  el('livedot').classList.toggle('live', p !== 'idle');
+}
+
+function currentVelocity() {
+  if (S.phase === 'idle') return P.v0 || S.muzzle;
+  if (S.phase === 'inbound') return P.v0;
+  const since = P.t - P.tBurst;
+  return THREE.MathUtils.lerp(P.v0, P.vExit, Math.min(1, since / 0.0012));
+}
+
+function updateHUD(force) {
+  const now = performance.now();
+  if (!force && now - lastHud < 60) return;
+  lastHud = now;
+  const v = currentVelocity();
+  const m = ammoNow().mass;
+  const ke = 0.5 * m * v * v;
+  const drop = P.v0 ? (1 - v / P.v0) * 100 : 0;
+  const transfer = S.phase === 'idle' ? 0 : Math.max(0, 0.5 * m * (P.v0 * P.v0 - v * v));
+  const forceN = S.phase === 'idle' ? 0 : P.forceN * Math.min(1, Math.max(0, (P.t - P.tBurst) / 0.0006 + (S.phase === 'inbound' ? 0 : 0.0001)) || 1);
+  el('tVel').textContent = v.toFixed(1);
+  el('tDrop').textContent = drop.toFixed(1);
+  el('tKE').textContent = ke < 10 ? ke.toFixed(2) : ke.toFixed(0);
+  el('tTransfer').textContent = transfer.toFixed(1);
+  const fN = (S.phase === 'idle' || S.phase === 'inbound') ? 0 : P.forceN;
+  el('tForce').textContent = fN >= 1000 ? (fN / 1000).toFixed(2) + 'k' : fN.toFixed(1);
+  el('tPress').textContent = P.pressureMPa.toFixed(1);
+  el('tWater').textContent = Math.min(9999, (P.released || 0) * 1e6).toFixed(0);
+  el('tDrops').textContent = P.dropCount;
+  el('tClock').textContent = (P.t * 1000).toFixed(2);
+  el('velfill').style.transform = `scaleX(${THREE.MathUtils.clamp(v / Math.max(1, P.v0), 0, 1)})`;
+  el('phaseG').textContent = S.gravity.toFixed(2) + ' g';
+  el('timeScaleTag').textContent = '×' + Math.round(1 / S.timeScale);
+  el('scrubLabel').textContent = (P.t * 1000).toFixed(2) + ' ms';
+  el('fpsText').textContent = Math.round(fpsSmooth) + ' fps';
+  if (!S.scrubbing) el('scrub').value = String(Math.round((P.t / SIM_END) * 1000));
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const t = el('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1900);
+}
+
+/* ============================================================
+   FIRE / REPLAY / SCRUB
+   ============================================================ */
+function fire() {
+  if (S.phase !== 'idle') resetSim();
+  computeNumbers();
+  S.phase = 'inbound';
+  S.firing = true;
+  setPhase('inbound');
+  projectile.visible = true;
+  trailMat.opacity = 0.32;
+  showToast('Firing · ' + AMMO[S.ammo].label + ' · ' + P.v0.toFixed(0) + ' m/s');
+}
+
+function replay() {
+  resetSim();
+  fire();
+}
+
+function fastForwardTo(targetT) {
+  resetSim();
+  S.phase = 'inbound';
+  setPhase('inbound');
+  projectile.visible = true;
+  const dt = 0.00005;
+  let guard = 0;
+  while (P.t < targetT && guard++ < 4000) stepSim(dt);
+  setPhase(S.phase === 'settled' ? 'settled' : (P.t > P.tBurst ? 'burst' : 'inbound'));
+}
+
+/* ============================================================
+   UI WIRING
+   ============================================================ */
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
+    document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === tab.dataset.panel));
+  });
+});
+el('panelToggle').addEventListener('click', () => el('controls').classList.toggle('collapsed'));
+
+document.querySelectorAll('#camSeg button').forEach((b) => b.addEventListener('click', () => setCam(b.dataset.cam)));
+
+const sw = el('swatches');
+COLORS.forEach((c, i) => {
+  const d = document.createElement('div');
+  d.className = 'swatch' + (i === 0 ? ' active' : '');
+  d.style.background = '#' + c.hex.toString(16).padStart(6, '0');
+  d.title = c.name;
+  d.addEventListener('click', () => {
+    S.color = c.hex; S.colorName = c.name;
+    document.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('active', s === d));
+    el('vColor').textContent = c.name;
+    applyBalloonLook();
+    showToast(c.name + ' latex');
+  });
+  sw.appendChild(d);
+});
+
+function bindRange(id, fn) {
+  const input = el(id);
+  input.addEventListener('input', () => fn(parseFloat(input.value)));
+}
+
+bindRange('sFocal', (v) => { S.focal = v; el('vFocal').textContent = v + ' mm'; applyOptics(); });
+bindRange('sAperture', (v) => { S.aperture = v; el('vAperture').textContent = 'f/' + v; applyOptics(); });
+bindRange('sShutter', (v) => { S.shutterIdx = v; el('vShutter').textContent = SHUTTERS[v].label; applyOptics(); });
+bindRange('sMuzzle', (v) => { S.muzzle = v; el('vMuzzle').textContent = v + ' m/s'; computeNumbers(); updateHUD(true); });
+bindRange('sSize', (v) => { S.size = v; el('vSize').textContent = v + ' cm'; applyBalloonLook(); computeNumbers(); });
+bindRange('sThick', (v) => { S.thickness = v; el('vThick').textContent = (v / 100).toFixed(2) + ' mm'; applyBalloonLook(); computeNumbers(); });
+bindRange('sTension', (v) => { S.tension = v; el('vTension').textContent = (v / 100).toFixed(2); computeNumbers(); });
+bindRange('sSurface', (v) => { S.surface = v; el('vSurface').textContent = (v / 100).toFixed(2) + ' N/m'; });
+bindRange('sVisc', (v) => { S.viscosity = v; el('vVisc').textContent = (v / 10).toFixed(2) + ' mPa·s'; });
+bindRange('sKey', (v) => { S.key = v / 100; el('vKey').textContent = S.key.toFixed(2); applyLights(); });
+bindRange('sFill', (v) => { S.fill = v / 100; el('vFill').textContent = S.fill.toFixed(2); applyLights(); });
+
+function applyLights() {
+  keyLight.intensity = 2.3 * S.key;
+  rimLight.intensity = 2.0 * S.fill;
+  fillLight.intensity = 0.85 * (0.4 + S.fill * 0.8);
+  bounce.intensity = 0.9 * S.key;
+  scene.environmentIntensity = 0.05 + S.key * 0.08;
+}
+
+document.querySelectorAll('#ammoSeg button').forEach((b) => {
+  b.addEventListener('click', () => {
+    S.ammo = b.dataset.ammo;
+    document.querySelectorAll('#ammoSeg button').forEach((x) => x.classList.toggle('active', x === b));
+    const a = AMMO[S.ammo];
+    S.muzzle = a.v0;
+    el('sMuzzle').value = String(a.v0);
+    el('vMuzzle').textContent = a.v0 + ' m/s';
+    el('vAmmo').textContent = a.label + ' · ' + (a.mass * 1000).toFixed(1) + ' g';
+    computeNumbers();
+    resetSim();
+    updateHUD(true);
+    showToast(a.name + ' · ' + (a.mass * 1000).toFixed(1) + ' g');
+  });
+});
+
+document.querySelectorAll('#timeSeg button').forEach((b) => {
+  b.addEventListener('click', () => {
+    S.timeScale = parseFloat(b.dataset.time);
+    document.querySelectorAll('#timeSeg button').forEach((x) => x.classList.toggle('active', x === b));
+    el('vTime').textContent = b.textContent.trim();
+    updateHUD(true);
+  });
+});
+
+document.querySelectorAll('#gravSeg button').forEach((b) => {
+  b.addEventListener('click', () => {
+    S.gravity = parseFloat(b.dataset.g);
+    S.gravityName = b.textContent.trim();
+    document.querySelectorAll('#gravSeg button').forEach((x) => x.classList.toggle('active', x === b));
+    el('vGravity').textContent = S.gravityName + ' · ' + S.gravity.toFixed(2);
+    updateHUD(true);
+  });
+});
+
+el('fire').addEventListener('click', fire);
+el('replay').addEventListener('click', replay);
+
+const scrubEl = el('scrub');
+scrubEl.addEventListener('pointerdown', () => { S.scrubbing = true; });
+scrubEl.addEventListener('input', () => {
+  S.scrubbing = true;
+  fastForwardTo((parseInt(scrubEl.value, 10) / 1000) * SIM_END);
+  updateHUD(true);
+});
+scrubEl.addEventListener('change', () => { S.scrubbing = false; });
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); fire(); }
+  if (e.key === 'r' || e.key === 'R') replay();
+  if (e.key === '1') setCam('hero');
+  if (e.key === '2') setCam('chase');
+  if (e.key === '3') setCam('floor');
+});
+
+/* ============================================================
+   LOOP
+   ============================================================ */
+let prev = performance.now();
+let bobPhase = 0;
+
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dtReal = Math.min(0.05, (now - prev) / 1000);
+  prev = now;
+  fpsSmooth = fpsSmooth * 0.92 + (1 / Math.max(0.0001, dtReal)) * 0.08;
+
+  S.clock = (S.clock || 0) + dtReal;
+  bobPhase += dtReal;
+
+  // balloon idle life: breathing wobble + slow float
+  const wob = 0.012 + (S.tension / 100) * 0.02;
+  skinUniforms.uTime.value += dtReal * (1.6 + S.tension / 28);
+  skinUniforms.uWobble.value = S.phase === 'idle' ? wob : wob * 0.25;
+  if (S.phase === 'idle') {
+    const bobY = Math.sin(bobPhase * 0.9) * 0.012;
+    balloonGroup.position.y = 0.03 + bobY;
+    balloonGroup.rotation.z = Math.sin(bobPhase * 0.55) * 0.02;
+    contact.scale.setScalar(0.9 + Math.sin(bobPhase * 0.9) * 0.03);
+    coreMat.opacity = 1;
+  }
+
+  if (!S.scrubbing && S.phase !== 'idle') {
+    const postBurst = Math.max(0, P.t - P.tBurst);
+    const ramp = (S.phase === 'burst' || S.phase === 'settled')
+      ? 1 + Math.min(1, postBurst / 0.006) * 44 : 1;
+    stepSim(dtReal * S.timeScale * ramp);
+    if (P.t >= SIM_END) { S.phase = 'settled'; }
+  }
+
+  // camera
+  if (S.cam === 'chase') {
+    const target = S.phase === 'idle' ? new THREE.Vector3(START_X, 0.03, 0) : projectile.position;
+    const dir = new THREE.Vector3(-0.62, 0.16, 0.28);
+    const want = target.clone().add(dir);
+    camera.position.lerp(want, 0.16);
+    const look = S.phase === 'idle' ? new THREE.Vector3(0, 0.02, 0) : projectile.position.clone().add(new THREE.Vector3(0.5, 0, 0));
+    camera.lookAt(look);
+    controls.target.copy(look);
+  } else if (camTween) {
+    camTween.t = Math.min(1, camTween.t + dtReal * 2.6);
+    const k = 1 - Math.pow(1 - camTween.t, 3);
+    camera.position.lerpVectors(camTween.from, camTween.to, k);
+    controls.target.lerpVectors(camTween.ft, camTween.tt, k);
+    if (camTween.t >= 1) camTween = null;
+    controls.update();
+  } else {
+    controls.update();
+  }
+
+  // depth of field focuses on the balloon
+  bokeh.uniforms.focus.value = camera.position.distanceTo(balloonGroup.position);
+  // motion blur follows the projectile's screen direction
+  const mv = new THREE.Vector3(1, 0.06, 0).applyQuaternion(camera.quaternion);
+  motionPass.uniforms.uDir.value.set(mv.x, mv.y).normalize();
+  motionPass.uniforms.uActive.value = (S.phase === 'inbound' || S.phase === 'burst') ? 1.0 : 0.25;
+
+  rippleMat.uniforms.uTime.value = S.clock;
+
+  // fade the projectile trail as it leaves
+  if (S.phase === 'settled' && !projectile.visible) trailMat.opacity *= 0.9;
+
+  composer.render();
+  updateHUD(false);
+}
+
+/* ============================================================
+   RESIZE / INIT
+   ============================================================ */
+function onResize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  composer.setSize(w, h);
+  bloom.resolution.set(w, h);
+}
+window.addEventListener('resize', onResize);
+window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
+
+function init() {
+  S.timeScale = 0.004;
+  S.clock = 0;
+  applyBalloonLook();
+  computeNumbers();
+  applyLights();
+  applyOptics();
+  camera.position.copy(CAMS.hero.pos);
+  controls.target.copy(CAMS.hero.target);
+  camera.fov = focalToFov(S.focal);
+  camera.updateProjectionMatrix();
+  resetSim();
+  setPhase('idle');
+  el('vAmmo').textContent = AMMO[S.ammo].label + ' · ' + (AMMO[S.ammo].mass * 1000).toFixed(1) + ' g';
+  // first frame, then reveal
+  composer.render();
+  requestAnimationFrame(() => {
+    el('loading').classList.add('hide');
+    setTimeout(() => { el('loading').style.display = 'none'; }, 700);
+  });
+  requestAnimationFrame(tick);
+}
+
+if (!renderer.getContext()) {
+  document.getElementById('loading').innerHTML = '<div class="l">WebGL unavailable on this device</div>';
+} else {
+  init();
+}
+
+// expose a small hook for automated checks
+window.__burst = { S, P, fire, replay, setCam, computeNumbers, resetSim, stepSim, fastForwardTo, ammoNow, AMMO, COLORS, SHUTTERS, balloonRadius, skinMat, coreMat, dropMat, scene, camera, renderer, controls, keyLight, rimLight, bokeh, applyOptics, applyBalloonLook, applyLights };
+</script>
+</body>
+</html>
