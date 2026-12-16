@@ -808,8 +808,9 @@ const rippleM = new THREE.Matrix4();
 for (let i = 0; i < RIPPLES; i++) rippleMesh.setMatrixAt(i, rippleM.identity());
 
 const puddleMat = new THREE.MeshPhysicalMaterial({
-  color: 0x9fd8e8, roughness: 0.03, metalness: 0.1, transmission: 0.55,
-  thickness: 0.2, ior: 1.33, transparent: true, opacity: 0.0, envMapIntensity: 1.4,
+  color: 0x16303a, roughness: 0.04, metalness: 0.35, envMapIntensity: 2.2,
+  clearcoat: 1.0, clearcoatRoughness: 0.02,
+  transparent: true, opacity: 0.0,
 });
 const puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 64), puddleMat);
 puddle.rotation.x = -Math.PI / 2;
