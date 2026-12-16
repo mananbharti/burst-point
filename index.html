@@ -140,7 +140,9 @@
     #controls.collapsed #panels{display:none}
     #panelToggle{display:grid}
     #actionbar{bottom:10px;left:10px;right:10px;transform:none;justify-content:center;padding:6px}
-    #scrubwrap{bottom:60px;width:calc(100vw - 32px);font-size:9px}
+    #scrubwrap{bottom:124px;width:calc(100vw - 32px);font-size:9px}
+    #toast{left:12px;right:auto;transform:none;top:56px;max-width:52%;font-size:9px;padding:7px 11px}
+    #toast.show{transform:none}
     .brand .sub{display:none}
     #topbar{padding:12px 14px}
     #statusline{font-size:9px;gap:7px}
@@ -526,8 +528,8 @@ const shadowTex = (() => {
   g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
   const t = new THREE.CanvasTexture(c); return t;
 })();
-const contact = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95),
-  new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.32 }));
+const contact = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.72),
+  new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.12 }));
 contact.rotation.x = -Math.PI / 2;
 contact.position.set(-0.12, -1.043, 0);
 scene.add(contact);
@@ -925,7 +927,7 @@ function burst() {
   shards.forEach((s, i) => {
     s.mesh.visible = true;
     const a = (i / shards.length) * Math.PI * 2 + Math.random();
-    s.vel.set(-3.4 - Math.random() * 2.6, (Math.random() - 0.3) * 3.2, (Math.random() - 0.5) * 4.0).multiplyScalar(0.7 + S.tension / 130);
+    s.vel.set(-5.2 - Math.random() * 3.4, (Math.random() - 0.25) * 4.4, (Math.random() - 0.5) * 5.2).multiplyScalar(0.8 + S.tension / 130);
     s.spin.set((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9);
     s.delay = i * 0.00006;
     s.mesh.position.set(Math.cos(a) * r * 0.3, Math.sin(a) * r * 0.3, 0);
@@ -1038,7 +1040,7 @@ function stepSim(dtSim) {
       s.mesh.rotation.x += s.spin.x * dtSim;
       s.mesh.rotation.y += s.spin.y * dtSim;
       s.mesh.rotation.z += s.spin.z * dtSim;
-      s.mat.opacity = Math.max(0, 0.96 - since * 26);
+      s.mat.opacity = Math.max(0, 0.96 - since * 55);
       if (s.mat.opacity <= 0.01) s.mesh.visible = false;
     });
     // projectile carries on, decelerating to vExit then slowly in air
@@ -1125,6 +1127,12 @@ let camTween = null;
 
 function focalToFov(f) { return THREE.MathUtils.radToDeg(2 * Math.atan(18 / f)); }
 
+// keep the subject framed on tall, narrow screens
+function fitDistance() {
+  const a = window.innerWidth / window.innerHeight;
+  return a < 1.25 ? THREE.MathUtils.clamp(1.32 / a, 1, 2.1) : 1;
+}
+
 function applyOptics() {
   const fov = focalToFov(S.focal);
   if (Math.abs(camera.fov - fov) > 0.01) {
@@ -1150,7 +1158,10 @@ function setCam(name) {
   } else {
     controls.enabled = true;
     const c = CAMS[name];
-    camTween = { from: camera.position.clone(), to: c.pos.clone(), ft: controls.target.clone(), tt: c.target.clone(), t: 0 };
+    const k = fitDistance();
+    const to = c.pos.clone();
+    to.z *= k; to.y = c.target.y + (c.pos.y - c.target.y) * Math.min(k, 1.5);
+    camTween = { from: camera.position.clone(), to, ft: controls.target.clone(), tt: c.target.clone(), t: 0 };
     showToast(name === 'hero' ? 'Hero angle' : 'Floor angle · low wide');
   }
 }
@@ -1479,6 +1490,11 @@ function onResize() {
   renderer.setSize(w, h);
   composer.setSize(w, h);
   bloom.resolution.set(w, h);
+  if (S.cam !== 'chase') {
+    const c = CAMS[S.cam] || CAMS.hero;
+    const k = fitDistance();
+    camTween = { from: camera.position.clone(), to: new THREE.Vector3(c.pos.x, c.target.y + (c.pos.y - c.target.y) * Math.min(k, 1.5), c.pos.z * k), ft: controls.target.clone(), tt: c.target.clone(), t: 0 };
+  }
 }
 window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
@@ -1490,12 +1506,16 @@ function init() {
   computeNumbers();
   applyLights();
   applyOptics();
+  const k0 = fitDistance();
   camera.position.copy(CAMS.hero.pos);
+  camera.position.z *= k0;
+  camera.position.y = CAMS.hero.target.y + (CAMS.hero.pos.y - CAMS.hero.target.y) * Math.min(k0, 1.5);
   controls.target.copy(CAMS.hero.target);
   camera.fov = focalToFov(S.focal);
   camera.updateProjectionMatrix();
   resetSim();
   setPhase('idle');
+  if (window.innerWidth <= 900) el('controls').classList.add('collapsed');
   el('vAmmo').textContent = AMMO[S.ammo].label + ' · ' + (AMMO[S.ammo].mass * 1000).toFixed(1) + ' g';
   // first frame, then reveal
   composer.render();
